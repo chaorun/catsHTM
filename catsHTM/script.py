@@ -14,12 +14,14 @@ import os.path
 import h5py
 from . import class_HDF5
 import time
+import threading
 import pdb
 #import mat73
 import hdf5storage
 #import time
 
 d=dict() #this dictionnary containes the names of the index files loaded in search_htm_ind, and allowes us to avoid loading twice the same index file, which can be time consuming e.g. in a loop
+d_lock=threading.RLock() #protects read/write of the index-file cache d (service-safe)
 
 # define FileNotFoundError for Python 2.7
 try:
@@ -81,6 +83,19 @@ def get_CatDir(CatName):
         CatDir = CatName
     return CatDir
 
+def get_CatBaseName(CatName):
+    """Description: Return the on-disk file-name prefix of a catalog.
+    By convention the file-name prefix equals the catalog name once the
+    data files are named consistently with their directory.
+            Input  : - Catalog name (e.g., 'GAIADR3GSPC').
+            Output : - the file-name prefix used on disk (e.g., 'GAIADR3GSPC').
+                    """
+    #CatBaseName = {
+    #    'GAIADR3GSPC': 'GAIAREF105',
+    #}.get(CatName, CatName)
+    CatBaseName = CatName
+    return CatBaseName
+
 def cone_search(CatName,RA,Dec,Radius,catalogs_dir='./data',RadiusUnits='arcsec',IndexFileTemplate=params.IndexFileTemplate,CatFileTemplate=params.CatFileTemplate
                 ,htmTemplate=params.htmTemplate,NcatinFile=params.NcatinFile,IndexVarname=None,ColRa = 0,ColDec=1,OnlyCone=True,
                 ColCelFile = params.ColCelFile,OutType= 'np_array',verbose=False):
@@ -109,14 +124,27 @@ def cone_search(CatName,RA,Dec,Radius,catalogs_dir='./data',RadiusUnits='arcsec'
 
     root_to_data=catalogs_dir+'/'
     CatDir=get_CatDir(CatName)
+    CatBaseName=get_CatBaseName(CatName)
 
     Rad = 180. / math.pi
 
     #if RadiusUnits=='arcsec':
-    Radius=Radius/(Rad*3600) #converts arcsec radius into radians radius
+    #Radius=Radius/(Rad*3600) #converts arcsec radius into radians radius
+    ru_units = str(RadiusUnits).lower()
+    if ru_units in ('arcsec', 'arcsecond', 'arcseconds', 'asec'):
+        Radius = Radius / (Rad * 3600.)
+    elif ru_units in ('arcmin', 'arcminute', 'arcminutes', 'amin'):
+        Radius = Radius / (Rad * 60.)
+    elif ru_units in ('deg', 'degree', 'degrees'):
+        Radius = Radius / Rad
+    elif ru_units in ('rad', 'radian', 'radians'):
+        Radius = Radius
+    else:
+        raise ValueError(
+            "Unsupported RadiusUnits '{0}'. Use one of: arcsec, arcmin, deg, rad.".format(RadiusUnits))
 
-    ColCelFile=ColCelFile % CatName
-    IndexFilename=IndexFileTemplate % CatName
+    ColCelFile=ColCelFile % CatBaseName
+    IndexFilename=IndexFileTemplate % CatBaseName
     #print(root_to_data+CatDir+'/'+ColCelFile)
     if os.path.isfile(root_to_data+CatDir+'/'+ColCelFile)==True:
         try:
@@ -161,7 +189,7 @@ def cone_search(CatName,RA,Dec,Radius,catalogs_dir='./data',RadiusUnits='arcsec'
         #if OnlyCone==True:
         #D=celestial.sphere_distance_fast(RA,Dec,cat[:,ColRa],cat[:,ColDec])#[0]
         #cat_onlycone=cat[D<Radius,:]
-        FileName_0 = CatFileTemplate % (CatName, FileID[0])
+        FileName_0 = CatFileTemplate % (CatBaseName, FileID[0])
         DataName_0 = htmTemplate % ID_matlab[0]
 
         cat = class_HDF5.HDF5(
@@ -177,7 +205,7 @@ def cone_search(CatName,RA,Dec,Radius,catalogs_dir='./data',RadiusUnits='arcsec'
             cat = cat.T
 
         for Iid in range(Nid)[1:]:
-            FileName = CatFileTemplate % (CatName, FileID[Iid])
+            FileName = CatFileTemplate % (CatBaseName, FileID[Iid])
             DataName = htmTemplate % ID_matlab[Iid]
 
             CatNew = class_HDF5.HDF5(
@@ -191,21 +219,27 @@ def cone_search(CatName,RA,Dec,Radius,catalogs_dir='./data',RadiusUnits='arcsec'
 
         if IsCompound:
             FieldNames = cat.dtype.names
-            D = celestial.sphere_distance_fast(
-                RA,
-                Dec,
-                cat[FieldNames[ColRa]],
-                cat[FieldNames[ColDec]]
-            )
-            cat_onlycone = cat[D < Radius]
+            if OnlyCone:
+                D = celestial.sphere_distance_fast(
+                    RA,
+                    Dec,
+                    cat[FieldNames[ColRa]],
+                    cat[FieldNames[ColDec]]
+                )
+                cat_onlycone = cat[D < Radius]
+            else:
+                cat_onlycone = cat
         else:
-            D = celestial.sphere_distance_fast(
-                RA,
-                Dec,
-                cat[:,ColRa],
-                cat[:,ColDec]
-            )
-            cat_onlycone = cat[D < Radius,:]
+            if OnlyCone:
+                D = celestial.sphere_distance_fast(
+                    RA,
+                    Dec,
+                    cat[:,ColRa],
+                    cat[:,ColDec]
+                )
+                cat_onlycone = cat[D < Radius,:]
+            else:
+                cat_onlycone = cat
 
     ### a colomne with the cell names:
     if cat_onlycone.ndim>1:
@@ -336,7 +370,7 @@ def sources_match(CatName,Cat,SearchRadius_arcs=2,catalog_dir='./data'):
     return CatM, Cat
 
 
-def search_htm_ind(Filename,Long,Lat,Radius,path,VarName=None,CatDir=None,verbose=False):
+def search_htm_ind_legacy(Filename,Long,Lat,Radius,path,VarName=None,CatDir=None,verbose=False):
     """Description: wrapper of htm_search_cone, which select from the vector outputed by htm_search_cone only the
     triangles where there are actually sources.
             Input  : - Filename: the name of the index_file, e.g. FIRST_htm.hdf5
@@ -402,6 +436,112 @@ def search_htm_ind(Filename,Long,Lat,Radius,path,VarName=None,CatDir=None,verbos
     ID_w_sources=ID_array[DataHTM_indexfile[12,ID]>0] #ou l inverse?
     return ID_w_sources
 
+def search_htm_ind(Filename,Long,Lat,Radius,path,VarName=None,CatDir=None,verbose=False):
+    """Description: wrapper of htm_search_cone, which select from the vector outputed by htm_search_cone only the
+    triangles where there are actually sources.
+            Input  : - Filename: the name of the index_file, e.g. FIRST_htm.hdf5
+            Output :
+            By : Maayane Soumagnac (original Matlab function by Eran Ofek)            Feb 2018
+
+                    """
+    if CatDir is None:
+        CatDir = ''
+
+    IndexPath = os.path.abspath(
+        os.path.join(path, CatDir, Filename)
+    )
+
+    if VarName is None:
+        base = os.path.basename(Filename)
+
+        if base.endswith('_htm.hdf5'):
+            cat_name = base[:-len('_htm.hdf5')]
+        elif base.endswith('_htm.hdf'):
+            cat_name = base[:-len('_htm.hdf')]
+        else:
+            cat_name = os.path.splitext(base)[0]
+
+        NewVarName = cat_name + '_HTM'
+
+        with h5py.File(IndexPath, 'r') as FileHandle:
+            if NewVarName in FileHandle:
+                VarName = NewVarName
+            else:
+                raise KeyError(
+                    'Cannot find HTM index dataset '
+                    f'<{NewVarName}> in <{IndexPath}>'
+                )
+
+    CacheKey = (IndexPath, VarName)
+
+    with d_lock:
+        DataHTM_indexfile = d.get(CacheKey)
+
+        if DataHTM_indexfile is None:
+            if verbose:
+                print(
+                    'I have not seen the index file corresponding to {0} yet'.format(VarName)
+                )
+
+            DataHTM_indexfile = class_HDF5.HDF5(
+                IndexPath
+            ).load(
+                VarName,
+                numpy_array=True,
+                Verbose=False
+            )
+
+            if not isinstance(DataHTM_indexfile, np.ndarray):
+                raise TypeError(
+                    f'HTM index <{VarName}> is not a numpy array'
+                )
+
+            if DataHTM_indexfile.ndim != 2:
+                raise ValueError(
+                    f'HTM index <{VarName}> has invalid shape '
+                    f'{DataHTM_indexfile.shape}'
+                )
+
+            # Python catsHTM expects [13, Nhtm].
+            if DataHTM_indexfile.shape[0] == 13:
+                pass
+            elif DataHTM_indexfile.shape[1] == 13:
+                DataHTM_indexfile = DataHTM_indexfile.T
+            else:
+                raise ValueError(
+                    f'HTM index <{VarName}> must have one '
+                    f'dimension of length 13; got '
+                    f'{DataHTM_indexfile.shape}'
+                )
+
+            # The cached HTM tree must never be modified by a query.
+            DataHTM_indexfile.setflags(write=False)
+
+            d[CacheKey] = DataHTM_indexfile
+
+        elif verbose:
+            print(
+                'I have already loaded the index file corresponding to {0}'.format(VarName)
+            )
+
+    ID = htm_search_cone(
+        DataHTM_indexfile,
+        Long,
+        Lat,
+        Radius
+    )
+
+    ID_array = np.asarray(ID, dtype=int)
+
+    if ID_array.size == 0:
+        return ID_array
+
+    ID_w_sources = ID_array[
+        DataHTM_indexfile[12, ID_array] > 0
+    ]
+
+    return ID_w_sources
+
 def htm_search_cone(IndexFile_data,Long,Lat,Radius,Ind=None,Son_index=np.arange(2,6),PolesLong_index=np.arange(6,11,2),PolesLat_index=np.arange(7,12,2)):
     #print('I am running htm_search_cone')
     """Description: Search for all HTM leafs intersecting a small circles
@@ -447,8 +587,9 @@ def get_index_filename(CatName):
             example: [IndexFileName,IndexVarName]=catsHTM.get_index_filename('PS1')
             By : Maayane Soumagnac (original Matlab function by Eran Ofek)            August 2018
                     """
-    IndexFileName=CatName+'_htm.hdf5'
-    IndexVarName=CatName+'_HTM'
+    CatBaseName=get_CatBaseName(CatName)
+    IndexFileName=CatBaseName+'_htm.hdf5'
+    IndexVarName=CatBaseName+'_HTM'
     return IndexFileName,IndexVarName
 
 def load_HTM_ind(Filename,VarName,catalogs_dir='./data',CatDir=None):
@@ -490,7 +631,7 @@ def load_HTM_ind(Filename,VarName,catalogs_dir='./data',CatDir=None):
     return HTM_list,Data
 
 def load_colcell(CatDir,CatName):
-    ColCelFile = CatDir+'/'+CatName + '_htmColCell.mat'
+    ColCelFile = CatDir+'/'+get_CatBaseName(CatName) + '_htmColCell.mat'
     test = sio.loadmat(ColCelFile)
     if np.shape(test['ColCell'])[1] < np.shape(test['ColCell'])[0]:
         # test=test.transpose()
@@ -669,8 +810,9 @@ def get_file_dataset_from_trixel_id(CatName,index,NfilesinHDF,Verbose=True):#get
 
     if Verbose==True:
         print('index is',index)
+    CatBaseName=get_CatBaseName(CatName)
     num_file=math.floor(index/NfilesinHDF)*NfilesinHDF #equivalent to index//Nfiles*Nfiles
-    Filename='%s_htm_%06d.hdf5' % (CatName, num_file)
+    Filename='%s_htm_%06d.hdf5' % (CatBaseName, num_file)
     DatasetName='htm_%06d' % index
     return Filename,DatasetName
 

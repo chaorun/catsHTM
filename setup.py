@@ -9,7 +9,7 @@ here = path.abspath(path.dirname(__file__))
 #    long_description = f.read()
 setup(
     name='catsHTM',
-    version='0.2.5',
+    version='0.2.6',
     description='Fast access and cross-matching of large astronomical catalogs',
     url='https://github.com/chaorun/catsHTM',
 
