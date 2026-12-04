@@ -4,6 +4,11 @@
 
 [![PyPI](https://img.shields.io/pypi/v/catsHTM.svg?style=flat-square)](https://pypi.python.org/pypi/catsHTM)
 
+如果你需要rust版本的py包: 
+请参考: https://github.com/chaorun/catshtm_rust
+如果你需要rust版本的服务包: (即catshtm数据拉过来扔到一台独立电脑上,起个http服务大家一起用,甚至给scamp当服务器).
+请使用: https://github.com/chaorun/catshtm_rust_server
+
 ```python
 >>> import catsHTM
 >>> catsHTM.cone_search('ATLASREFCAT2',0,0,500)
