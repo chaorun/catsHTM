@@ -45,4 +45,18 @@
 链接：https://pan.quark.cn/s/244403cf5b27
 
 
-其他星表联系作者
+# GAIA DR3
+
+通过网盘分享的文件：GAIADR3
+链接: https://pan.baidu.com/s/1ptc4b5x6-Ron9qn11ytmRg?pwd=7ggd 提取码: 7ggd 
+--来自百度网盘超级会员v9的分享
+
+
+# ATLASREFCAT2 
+
+通过网盘分享的文件：ATLASREFCAT2
+链接: https://pan.baidu.com/s/1SHALwBEgMsbGltz16d75SQ?pwd=cpht 提取码: cpht 
+--来自百度网盘超级会员v9的分享
+
+
+
