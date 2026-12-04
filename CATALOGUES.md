@@ -45,7 +45,7 @@
 链接：https://pan.quark.cn/s/244403cf5b27
 
 
-# GAIA DR3
+# Gaia DR3 星表（简化版）
 
 通过网盘分享的文件：GAIADR3
 链接: https://pan.baidu.com/s/1ptc4b5x6-Ron9qn11ytmRg?pwd=7ggd 提取码: 7ggd 
