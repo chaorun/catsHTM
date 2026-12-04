@@ -1,5 +1,6 @@
 # catsHTM
 `catsHTM` 是一个用于快速访问与交叉匹配大型天文星表的工具包，最初由 Eran O. Ofek 用 `Matlab` 编写，此处给出其 Python 版本。
+参考星表下载链接见CATALOGUES.md
 
 [![PyPI](https://img.shields.io/pypi/v/catsHTM.svg?style=flat-square)](https://pypi.python.org/pypi/catsHTM)
 
